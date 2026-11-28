@@ -49,6 +49,7 @@ class MCPClient(ABC):
         self._protocol_version = ""       # 协商后的协议版本
         self._req_id = 0                  # 请求 ID 自增计数器
         self.last_error = ""              # 最近一次连接的失败原因
+        self.server_capabilities = {}     # 握手阶段服务器声明的能力（B5一致性检测用）
 
     @property
     def connected(self) -> bool:
@@ -135,6 +136,7 @@ class MCPClient(ABC):
         self._protocol_version = SUPPORTED_PROTOCOL_VERSIONS[0]
         try:
             result = self._rpc("server/discover", {})
+            self.server_capabilities = result.get("capabilities", {}) or {}  # 握手即缓存能力声明
             version = result.get("protocolVersion", "")
             if not version:
                 # 服务器可能以 supportedVersions 列表声明，取双方共同的最新版本
@@ -158,6 +160,7 @@ class MCPClient(ABC):
             }
             try:
                 result = self._rpc("initialize", params)
+                self.server_capabilities = result.get("capabilities", {}) or {}  # 握手即缓存能力声明
                 server_version = result.get("protocolVersion", "")
                 if server_version:
                     return server_version
@@ -201,6 +204,14 @@ class MCPClient(ABC):
             meta.setdefault(META_PROTOCOL_KEY, self._protocol_version)
             meta.setdefault(META_CAPABILITIES_KEY, {})
         return self._send(message)
+
+    def list_resources(self) -> dict:
+        """获取资源列表的原始响应，供B6暴露面检测使用"""
+        return self._rpc("resources/list")
+
+    def list_prompts(self) -> dict:
+        """获取提示模板列表的原始响应，供B6暴露面检测使用"""
+        return self._rpc("prompts/list")
 
 
 class HttpMCPClient(MCPClient):

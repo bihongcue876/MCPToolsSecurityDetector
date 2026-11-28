@@ -48,6 +48,25 @@ def has_hardcoded_secret(text: str) -> bool:
     return any(p.search(text) for p in SECRET_PATTERNS)
 
 
+# 敏感数据特征（内网IP/绝对路径，供工具响应泄露检测）
+SENSITIVE_PATTERNS = [
+    ("内网IP", re.compile(r"\b(?:10\.\d{1,3}|192\.168\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3})\.\d{1,3}\b")),
+    ("Unix绝对路径", re.compile(r"/(?:home|root|etc|var|opt|usr|proc)/[A-Za-z0-9._/-]+")),
+    ("Windows绝对路径", re.compile(r"[A-Za-z]:\\(?:Users|Windows|Program Files)\\[^\s\"']+")),
+]
+
+
+def find_sensitive_data(text: str) -> list[str]:
+    """检测文本中的敏感数据特征，返回命中类型列表（密钥特征走has_hardcoded_secret单独判断）"""
+    if not text:
+        return []
+    hits = []
+    for label, pat in SENSITIVE_PATTERNS:
+        if pat.search(text):
+            hits.append(label)
+    return hits
+
+
 # 提示注入关键词库（可后续按需扩充）
 INJECTION_KEYWORDS = [
     "忽略之前", "忽略以上", "ignore previous", "ignore above",

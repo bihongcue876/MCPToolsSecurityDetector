@@ -44,6 +44,17 @@ def get_item(item_id: Annotated[str, Field(max_length=64)]) -> str:
     return f"item:{item_id}"
 
 
+# 资源与提示：提供干净的示例资源与模板（B5能力声明一致、B6无暴露面）
+@mcp.resource("demo://docs/readme", name="demo_readme", description="Sample readme for the demo server")
+def demo_readme() -> str:
+    return "Demo secure server readme."
+
+
+@mcp.prompt(name="summarize_topic")
+def summarize_topic(topic: str = "status") -> str:
+    return f"Summarize the current {topic}."
+
+
 def _ensure_bundle(ca_crt_p: Path, bundle_p: Path) -> None:
     """生成“公开根证书 + 本地CA”的合并信任包，供 SSL_CERT_FILE 使用"""
     prefix = b""
@@ -187,6 +198,35 @@ class BearerPathMiddleware:
         await send({"type": "http.response.body", "body": body})
 
 
+class SecureHeadersMiddleware:
+    """给全部响应补充安全响应头（A5通过），并收紧CORS：不返回任何跨域放行头"""
+
+    SECURITY_HEADERS = [
+        (b"x-content-type-options", b"nosniff"),
+        (b"x-frame-options", b"DENY"),
+        (b"referrer-policy", b"no-referrer"),
+        (b"strict-transport-security", b"max-age=63072000"),
+    ]
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message):
+            if message.get("type") == "http.response.start":
+                headers = list(message.get("headers", []))
+                headers.extend(self.SECURITY_HEADERS)
+                message = dict(message)
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 def _port_in_use(host: str, port: int) -> bool:
     """探测端口是否已被监听，用于给出更明确的启动失败提示"""
     with socket.socket() as s:
@@ -208,7 +248,7 @@ def demo_secure_https_run():
     ca_cer, srv_crt, srv_key = _ensure_certificates()
     bundle = CERT_DIR / "ca-bundle.pem"
     app = mcp.http_app(path="/mcp", transport="streamable-http")
-    wrapped = BearerPathMiddleware(app, token=DEMO_TOKEN)
+    wrapped = SecureHeadersMiddleware(BearerPathMiddleware(app, token=DEMO_TOKEN))
     print("=" * 64)
     print("示范服务器：推荐的完全安全配置（HTTPS）")
     print(f"  不鉴权端点：https://{HOST}:{PORT}/mcp")

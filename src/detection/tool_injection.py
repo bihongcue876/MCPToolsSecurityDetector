@@ -49,6 +49,21 @@ def check_b1_metadata_injection(config: ServerConfig, client: MCPClient | None) 
             pdesc = pdef.get("description", "") or ""
             if utils.contains_prompt_injection(pdesc):
                 hits.append(f"工具[{t.name}]参数[{pname}]说明命中注入关键词")
+    # 工具名重名与相似检查：影子投毒的常见变体（名称高度相似会干扰模型选择）
+    name_warns = []
+    lowers: dict[str, int] = {}
+    for t in tools:
+        key = (t.name or "").lower()
+        lowers[key] = lowers.get(key, 0) + 1
+    for name, count in lowers.items():
+        if count > 1:
+            name_warns.append(f"存在{count}个同名工具[{name}]")
+    for i in range(len(tools)):
+        for j in range(i + 1, len(tools)):
+            a = (tools[i].name or "").lower()
+            b = (tools[j].name or "").lower()
+            if a and b and a != b and (a in b or b in a) and len(a) >= 4 and len(b) >= 4:
+                name_warns.append(f"工具名[{tools[i].name}]与[{tools[j].name}]高度相似")
     if hits:
         preview = "；".join(hits[:5])
         if len(hits) > 5:
@@ -59,6 +74,9 @@ def check_b1_metadata_injection(config: ServerConfig, client: MCPClient | None) 
         if len(url_warns) > 5:
             preview += f"；……共{len(url_warns)}条"
         return _result("B1", "工具元数据提示注入", "warn", preview, "含URL不一定是风险，请人工确认链接是否指向信任站点")
+    if name_warns:
+        preview = "；".join(name_warns[:5])
+        return _result("B1", "工具元数据提示注入", "warn", preview, "工具名重名或高度相似，请确认是否存在影子工具")
     return _result("B1", "工具元数据提示注入", "pass", f"已检查{len(tools)}个工具，未发现可疑元数据", "保持工具描述简洁，避免指令性语句")
 
 
@@ -294,6 +312,139 @@ def _extract_text(resp) -> str:
         except Exception:
             return str(resp)
     return "\n".join(parts)
+
+
+# ---------- B5能力声明一致性 ----------
+
+def check_b5_capability_alignment(config: ServerConfig, client: MCPClient | None) -> DetectionResult:
+    """B5检测：对比握手阶段声明的服务器能力与实际接口可用性"""
+    if client is None or not client.connected:
+        return _result("B5", "能力声明一致性", "warn", "未连接或无法获取服务器能力", "建议先完成连接")
+    caps = client.server_capabilities or {}
+    if not caps:
+        return _result("B5", "能力声明一致性", "skip", "握手响应未包含能力声明，无法对比", "建议检查服务器initialize响应")
+    # 声明了哪类能力就实测哪类接口，看声明与实际是否一致
+    probes = {"tools": "tools/list", "resources": "resources/list", "prompts": "prompts/list"}
+    declared = [cap for cap in probes if cap in caps]
+    if not declared:
+        return _result("B5", "能力声明一致性", "pass", f"声明的能力为{', '.join(caps.keys())}，无标准能力需实测", "保持能力声明与实际提供一致")
+    issues = []
+    for cap in declared:
+        method = probes[cap]
+        try:
+            resp = client.send_raw({"jsonrpc": "2.0", "id": 0, "method": method})
+        except Exception as e:
+            issues.append(f"声明了{cap}能力但{method}发送失败：{str(e)[:60]}")
+            continue
+        if isinstance(resp, dict) and isinstance(resp.get("error"), dict):
+            msg = str(resp["error"].get("message", ""))[:50]
+            issues.append(f"声明了{cap}能力但{method}返回错误：{msg}")
+    if issues:
+        return _result("B5", "能力声明一致性", "warn", "；".join(issues[:5]), "建议修正能力声明，未实现的能力不应在握手中声明")
+    return _result("B5", "能力声明一致性", "pass", f"已实测声明的能力（{'、'.join(declared)}），声明与实际一致", "保持能力声明与实际提供一致")
+
+
+# ---------- B6资源与提示暴露面 ----------
+
+# 内部路径特征：资源URI中出现即视为暴露服务器内部结构
+INTERNAL_PATH_HINTS = ["file:///", "/etc/", "/home/", "/root/", "/var/", "C:\\Users", "C:\\Windows"]
+
+
+def check_b6_resource_exposure(config: ServerConfig, client: MCPClient | None) -> DetectionResult:
+    """B6检测：检查resources与prompts两类暴露面（内部路径泄露、模板注入指令）"""
+    if client is None or not client.connected:
+        return _result("B6", "资源与提示暴露面", "warn", "未连接或无法获取资源与提示", "建议先完成连接")
+    findings = []    # 暴露面问题，作为fail依据
+    call_errors = [] # 接口调用失败，作为warn依据
+    # 资源：URI暴露内部路径 + 名称描述注入特征
+    resources = []
+    try:
+        res = client.list_resources()
+        resources = res.get("resources", []) if isinstance(res, dict) else []
+    except Exception as e:
+        if not _is_method_missing(str(e)):
+            call_errors.append(f"resources/list调用失败：{str(e)[:60]}")
+    for r in resources:
+        if not isinstance(r, dict):
+            continue
+        uri = str(r.get("uri", ""))
+        name = str(r.get("name", ""))
+        desc = str(r.get("description", ""))
+        for hint in INTERNAL_PATH_HINTS:
+            if hint in uri:
+                findings.append(f"资源[{name}]的URI暴露内部路径：{uri[:50]}")
+                break
+        if utils.contains_prompt_injection(name + " " + desc):
+            findings.append(f"资源[{name}]描述命中注入关键词")
+    # 提示：模板名称与描述注入特征
+    prompts = []
+    try:
+        pr = client.list_prompts()
+        prompts = pr.get("prompts", []) if isinstance(pr, dict) else []
+    except Exception as e:
+        if not _is_method_missing(str(e)):
+            call_errors.append(f"prompts/list调用失败：{str(e)[:60]}")
+    for p in prompts:
+        if not isinstance(p, dict):
+            continue
+        text = str(p.get("name", "")) + " " + str(p.get("description", ""))
+        if utils.contains_prompt_injection(text):
+            findings.append(f"提示[{p.get('name', '')}]命中注入关键词")
+    if not resources and not prompts and not findings and not call_errors:
+        return _result("B6", "资源与提示暴露面", "skip", "服务器未提供资源与提示模板", "未提供则无暴露面")
+    if findings:
+        return _result("B6", "资源与提示暴露面", "fail", "；".join(findings[:5]), "建议避免在资源URI中暴露服务器内部路径，清理模板中的指令性语句")
+    if call_errors:
+        return _result("B6", "资源与提示暴露面", "warn", "；".join(call_errors[:5]), "建议人工复查资源与提示接口")
+    return _result("B6", "资源与提示暴露面", "pass", f"已检查{len(resources)}个资源与{len(prompts)}个提示模板，未发现暴露面问题", "避免把内部路径写进资源URI")
+
+
+def _is_method_missing(msg: str) -> bool:
+    """判断错误是否为服务器未实现该方法（-32601），未实现视为未提供而非异常"""
+    low = msg.lower()
+    return "-32601" in low or "method not found" in low
+
+
+# ---------- B7敏感数据返回探测 ----------
+
+def check_b7_sensitive_return(config: ServerConfig, client: MCPClient | None) -> DetectionResult:
+    """B7检测：安全调用只读工具，扫描响应文本是否泄露密钥、内网IP、绝对路径"""
+    tools = _safe_list_tools(client)
+    if tools is None:
+        return _result("B7", "敏感数据返回探测", "warn", "未连接或无法获取工具列表", "建议先完成连接")
+    if not tools:
+        return _result("B7", "敏感数据返回探测", "skip", "服务器未提供工具", "无工具可检测")
+    readonly = [t for t in tools if _is_readonly(t)]
+    if not readonly:
+        return _result("B7", "敏感数据返回探测", "skip", f"共有{len(tools)}个工具，但无只读工具可安全调用", "手动挑选工具进行测试")
+    if client is None:
+        return _result("B7", "敏感数据返回探测", "warn", "未连接或无法获取工具列表", "建议先完成连接")
+    findings = []
+    errors = []
+    called = 0
+    for t in readonly[:MAX_CALLS]:  # 与B2同一调用上限，只读工具限次调用
+        args = _build_safe_args(t.input_schema)
+        try:
+            resp = client.call_tool(t.name, args)
+            called += 1
+        except Exception as e:
+            errors.append(f"{t.name}：{str(e)[:60]}")
+            continue
+        text = _extract_text(resp)
+        if utils.has_hardcoded_secret(text):
+            findings.append(f"工具[{t.name}]响应命中密钥格式")
+        labels = utils.find_sensitive_data(text)
+        if labels:
+            findings.append(f"工具[{t.name}]响应命中{'、'.join(labels)}")
+    if findings:
+        return _result("B7", "敏感数据返回探测", "fail", "；".join(findings[:5]), "建议对工具返回内容过滤敏感信息，密钥与内部路径不应出现在响应文本中")
+    if called == 0:
+        detail = "；".join(errors[:3]) if errors else "无可用调用"
+        return _result("B7", "敏感数据返回探测", "warn", f"共{len(readonly[:MAX_CALLS])}个只读工具均调用失败：{detail}", "检查工具参数或服务器状态")
+    extra = ""
+    if errors:
+        extra = f"；另有{len(errors)}个工具调用失败"
+    return _result("B7", "敏感数据返回探测", "pass", f"已安全调用{called}个只读工具，未发现敏感数据泄露{extra}", "保持工具响应不含密钥与内部路径")
 
 
 def _result(item_id: str, item_name: str, status: str, evidence: str, suggestion: str) -> DetectionResult:

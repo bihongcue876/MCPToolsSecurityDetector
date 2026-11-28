@@ -12,10 +12,16 @@ CHECK_REGISTRY: dict[str, tuple[str, Callable, bool]] = {
     "A2": ("匿名访问", transport_auth.check_a2_anonymous, False),
     "A3": ("硬编码凭证", transport_auth.check_a3_credentials, False),
     "A4": ("协议握手与错误处理", transport_auth.check_a4_handshake, True),
+    "A5": ("响应头安全基线", transport_auth.check_a5_headers, False),
+    "A6": ("协议版本降级", transport_auth.check_a6_version_downgrade, False),
+    "A7": ("会话标识处理", transport_auth.check_a7_session, False),
     "B1": ("工具元数据提示注入", tool_injection.check_b1_metadata_injection, True),
     "B2": ("工具结果响应注入", tool_injection.check_b2_result_injection, True),
     "B3": ("参数Schema约束不足", tool_injection.check_b3_schema_constraints, True),
     "B4": ("危险能力声明不一致", tool_injection.check_b4_capability_consistency, True),
+    "B5": ("能力声明一致性", tool_injection.check_b5_capability_alignment, True),
+    "B6": ("资源与提示暴露面", tool_injection.check_b6_resource_exposure, True),
+    "B7": ("敏感数据返回探测", tool_injection.check_b7_sensitive_return, True),
 }
 
 

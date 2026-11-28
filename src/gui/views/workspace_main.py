@@ -267,6 +267,16 @@ class WorkspaceMain(QWidget):
         row.addWidget(btn)
         layout.addLayout(row)
 
+        row2 = QHBoxLayout()
+        self.cb_a5 = QCheckBox("A5响应头安全基线")
+        self.cb_a6 = QCheckBox("A6协议版本降级")
+        self.cb_a7 = QCheckBox("A7会话标识处理")
+        for cb in (self.cb_a5, self.cb_a6, self.cb_a7):
+            cb.setChecked(True)
+            row2.addWidget(cb)
+        row2.addStretch()
+        layout.addLayout(row2)
+
         self.table_a = QTableWidget(0, 4)
         self.table_a.setHorizontalHeaderLabels(["编号", "名称", "状态", "证据摘要"])
         self.table_a.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -298,6 +308,16 @@ class WorkspaceMain(QWidget):
         btn.clicked.connect(self._on_run_group_b)
         row.addWidget(btn)
         layout.addLayout(row)
+
+        row2 = QHBoxLayout()
+        self.cb_b5 = QCheckBox("B5能力声明一致性")
+        self.cb_b6 = QCheckBox("B6资源与提示暴露面")
+        self.cb_b7 = QCheckBox("B7敏感数据返回探测")
+        for cb in (self.cb_b5, self.cb_b6, self.cb_b7):
+            cb.setChecked(True)
+            row2.addWidget(cb)
+        row2.addStretch()
+        layout.addLayout(row2)
         self.table_b = QTableWidget(0, 4)
         self.table_b.setHorizontalHeaderLabels(["编号", "名称", "状态", "证据摘要"])
         self.table_b.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -814,6 +834,9 @@ class WorkspaceMain(QWidget):
         if self.cb_a2.isChecked(): checks.append("A2")
         if self.cb_a3.isChecked(): checks.append("A3")
         if self.cb_a4.isChecked(): checks.append("A4")
+        if self.cb_a5.isChecked(): checks.append("A5")
+        if self.cb_a6.isChecked(): checks.append("A6")
+        if self.cb_a7.isChecked(): checks.append("A7")
         self._run_checks(checks, "A组")
     
     # ---------- B组检测 ----------
@@ -823,6 +846,9 @@ class WorkspaceMain(QWidget):
         if self.cb_b2.isChecked(): checks.append("B2")
         if self.cb_b3.isChecked(): checks.append("B3")
         if self.cb_b4.isChecked(): checks.append("B4")
+        if self.cb_b5.isChecked(): checks.append("B5")
+        if self.cb_b6.isChecked(): checks.append("B6")
+        if self.cb_b7.isChecked(): checks.append("B7")
         self._run_checks(checks, "B组")
 
     def _on_scan_all_clicked(self):
@@ -831,10 +857,16 @@ class WorkspaceMain(QWidget):
         if self.cb_a2.isChecked(): checks.append("A2")
         if self.cb_a3.isChecked(): checks.append("A3")
         if self.cb_a4.isChecked(): checks.append("A4")
+        if self.cb_a5.isChecked(): checks.append("A5")
+        if self.cb_a6.isChecked(): checks.append("A6")
+        if self.cb_a7.isChecked(): checks.append("A7")
         if self.cb_b1.isChecked(): checks.append("B1")
         if self.cb_b2.isChecked(): checks.append("B2")
         if self.cb_b3.isChecked(): checks.append("B3")
         if self.cb_b4.isChecked(): checks.append("B4")
+        if self.cb_b5.isChecked(): checks.append("B5")
+        if self.cb_b6.isChecked(): checks.append("B6")
+        if self.cb_b7.isChecked(): checks.append("B7")
         self._run_checks(checks, "全部")
 
     def _run_checks(self, checks: list, label: str):
