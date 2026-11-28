@@ -14,7 +14,7 @@
     - 基于界面使用
 2. 使用源码配置：
     - 确保使用环境中配置了python 3.14.4 的环境，在src目录下，基于pip下载有关包（`pip install -r requirements.txt`）
-    - 启动src目录下的main.py（使用`python main.py`启动）
+    - 启动src目录下的main.py（使用`.venv\Scripts\python main.py`启动，或先运行虚拟环境）
     - 基于界面使用
 
 ## 说明文档
