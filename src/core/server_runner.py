@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from app_config import BASE_DIR, DATA_DIR, DEMO_SERVER_FLAG, DEMO_SERVERS_PATH, FROZEN
+from app_config import BASE_DIR, DATA_DIR, DEMO_SERVER_FLAG, DEMO_SERVERS_PATH, FROZEN, resolve_project_path
 
 try:
     import psutil
@@ -19,6 +19,14 @@ except ImportError:  # 缺少psutil时回退到taskkill/信号
 CREATE_NEW_CONSOLE = 0x00000010
 # 运行中服务器的持久化记录
 RUNNING_PATH = DATA_DIR / "running_servers.json"
+
+
+def is_python_command(command: str) -> bool:
+    """判断命令是否为 Python 解释器类命令（python / pythonw / py 等）"""
+    if not command:
+        return False
+    base = os.path.basename(command).lower()
+    return base in ("python", "pythonw", "python3", "pythonw3", "py")
 
 
 def resolve_command(command: str) -> str | None:
@@ -32,8 +40,7 @@ def resolve_command(command: str) -> str | None:
         return None
     if os.path.isabs(command):
         return command
-    base = os.path.basename(command).lower()
-    if base in ("python", "pythonw", "python3", "pythonw3", "py"):
+    if is_python_command(command):
         if not FROZEN:
             return sys.executable
         for name in ("python", "python3", "py"):
@@ -124,6 +131,7 @@ class ServerProcessManager:
         self.servers = servers if servers is not None else load_demo_servers()
         self._pids: dict[str, int] = {}
         self._started_at: dict[str, str] = {}
+        self._procs: dict[str, subprocess.Popen] = {}
         self._load_running()
 
     # ---------- 查询 ----------
@@ -173,9 +181,7 @@ class ServerProcessManager:
         script = str(server.get("script") or "")
         if not script:
             return False, "该条目缺少启动脚本"
-        script_path = Path(script)
-        if not script_path.is_absolute():
-            script_path = BASE_DIR / script_path
+        script_path = Path(resolve_project_path(script))
         if not script_path.exists():
             return False, f"启动脚本不存在：{script_path}"
         extra_args = [str(a) for a in (server.get("args") or [])]
@@ -190,13 +196,35 @@ class ServerProcessManager:
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
-        creationflags = CREATE_NEW_CONSOLE if os.name == "nt" else 0
+        kwargs = {}
+        if os.name == "nt":
+            # Windows：独立控制台窗口，便于直接观察服务器输出
+            kwargs["creationflags"] = CREATE_NEW_CONSOLE
+        else:
+            # 类Unix系统没有独立控制台：输出写入日志文件，
+            # 避免子进程继承到界面进程的无效标准流而报错
+            try:
+                DATA_DIR.mkdir(parents=True, exist_ok=True)
+                log_file = open(DATA_DIR / "demo-server.log", "a",
+                                encoding="utf-8", errors="replace")
+                kwargs["stdout"] = log_file
+                kwargs["stderr"] = log_file
+            except OSError:
+                kwargs["stdout"] = subprocess.DEVNULL
+                kwargs["stderr"] = subprocess.DEVNULL
+        if str(server.get("transport") or "") == "stdio":
+            # stdio 服务器从标准输入读取会话，写端必须保持开启，
+            # 否则读取立即遇到EOF，进程启动后随即退出
+            kwargs["stdin"] = subprocess.PIPE
         try:
             proc = subprocess.Popen(
-                cmd, cwd=str(BASE_DIR), env=env, creationflags=creationflags
+                cmd, cwd=str(BASE_DIR), env=env, **kwargs
             )
         except (OSError, ValueError) as e:
             return False, f"启动失败：{e}"
+        # 保留 Popen 引用：stdio 服务器依赖未关闭的输入管道，
+        # 引用被回收会关闭写端并导致服务器退出
+        self._procs[key] = proc
         self._pids[key] = proc.pid
         self._started_at[key] = datetime.now().isoformat(timespec="seconds")
         self._save_running()
@@ -233,6 +261,13 @@ class ServerProcessManager:
     def _forget(self, key: str) -> None:
         self._pids.pop(key, None)
         self._started_at.pop(key, None)
+        proc = self._procs.pop(key, None)
+        if proc is not None:
+            try:
+                if proc.stdin is not None:
+                    proc.stdin.close()
+            except Exception:
+                pass
         self._save_running()
 
     def _save_running(self) -> None:

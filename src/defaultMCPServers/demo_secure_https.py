@@ -3,6 +3,7 @@
 # 本地证书由 cryptography 生成：首次运行输出 certutil 命令，导入本地CA后A1即为通过。
 import datetime
 import ipaddress
+import os
 import socket
 import sys
 from pathlib import Path
@@ -257,9 +258,15 @@ def demo_secure_https_run():
     print(f"  本地CA证书：{ca_cer}")
     print(f"  信任包　　：{bundle}")
     print("让本工具信任该证书（A1与连接均生效），启动本工具前设置环境变量：")
-    print(f'  set SSL_CERT_FILE="{bundle}"')
-    print("或把本地CA导入当前用户的受信任根证书颁发机构：")
-    print(f'  certutil -addstore -user Root "{ca_cer}"')
+    if os.name == "nt":
+        print(f'  set SSL_CERT_FILE="{bundle}"')
+        print("或把本地CA导入当前用户的受信任根证书颁发机构：")
+        print(f'  certutil -addstore -user Root "{ca_cer}"')
+    else:
+        print(f'  export SSL_CERT_FILE="{bundle}"')
+        print("或把本地CA导入系统信任库（Debian/Ubuntu）：")
+        print(f'  sudo cp "{ca_cer}" /usr/local/share/ca-certificates/mcpdetector-demo.crt')
+        print("  sudo update-ca-certificates")
     print("=" * 64)
     if _port_in_use(HOST, PORT):
         _pause_on_failure(f"端口 {PORT} 已被占用")

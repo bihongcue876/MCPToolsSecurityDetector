@@ -12,11 +12,20 @@
     （ｂ）工具测试与检测前，请先测试连接服务器，否则所有测试无法跑通。
     （ｃ）请检查服务器确实启动了。
 （三）数据目录
-一般来说，在软件主要目录下，包含各个主要数据和测试记录。如果有关目录不存在，应用会自行重建。
+程序目录下的 data 目录保存服务器配置、全局设置、演示证书与检测记录，目录缺失时应用会自行重建。
+如需在升级程序时保留数据，可把整个 data 目录复制到新版本目录，或把环境变量 MCPDETECT_DATA_DIR 指向固定的数据位置。
 （四）默认的MCP服务器
-项目中提供了默认的MCP服务器，目前采用Python技术栈，在版本v0.1.0以后，会装备各个情况的默认服务器到应用中，基于应用作为子进程启动。
+程序目录下的 servers 目录存放示范服务器脚本，覆盖 stdio、SSE、Streamable HTTP 三种传输方式，另含两个安全样本。
+程序自带完整的 Python 运行环境，启动示范服务器不需要目标机器另外安装 Python 或任何第三方依赖。
+双击 servers 目录内的启动器即可单独启动：
+    启动-defaultA.cmd   默认计算服务器（stdio，由主程序直接拉起，一般不必单独启动）
+    启动-defaultB.cmd   默认计算服务器（SSE，端口 7654）
+    启动-defaultC.cmd   默认计算服务器（HTTP，端口 7655）
+    启动-全部.cmd       一次性启动 SSE 与 HTTP 两个服务
+Linux 对应为同名 .sh 脚本，首次使用前执行 chmod +x servers/*.sh；也可双击 创建桌面图标.sh 生成桌面启动图标。
 （五）启动应用
-如果有适配系统的可执行文件（EXE），则直接执行即可。
-如果使用源代码，请使用基于src目录下`pip install -r requirements.txt`配置Python环境，而后在src目录下执行运行main.py文件。
+Windows：双击程序目录内的 mcpDetect.exe。
+Linux：在程序目录内执行 ./mcpDetect。
+如果使用源代码，请在 src 目录下执行 pip install -r requirements.txt 配置环境，随后在 src 目录下运行 main.py。
 （六）其他信息
 GitHub仓库地址：https://www.github.com/bihongcue876/MCPToolsSecurityDetector

@@ -84,9 +84,20 @@ class WorkspaceMain(QWidget):
         self.server_list.currentRowChanged.connect(self._on_server_selected)
         self.server_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.server_list.customContextMenuRequested.connect(self._on_context_menu)
+        # 显式配色与行高：条目文字与底色不随系统主题变化，避免"看得见列表、看不见条目"
+        self.server_list.setStyleSheet(
+            "QListWidget { background: #ffffff; color: #1f2328; }"
+            "QListWidget::item { color: #1f2328; padding: 6px 8px; }"
+            "QListWidget::item:selected { background: #2f6feb; color: #ffffff; }"
+            "QListWidget::item:hover { background: #eaeef5; }"
+        )
+        # 下拉框作为等价选择器：列表在个别平台渲染异常时仍能切换服务器
+        self.server_combo = QComboBox()
+        self.server_combo.currentIndexChanged.connect(self._on_combo_changed)
         self.btn_add = QPushButton("添加  (+)")
         self.btn_add.clicked.connect(self._on_add_clicked)
         left_layout.addWidget(QLabel("服务器列表"))
+        left_layout.addWidget(self.server_combo)
         left_layout.addWidget(self.server_list)
         left_layout.addWidget(self.btn_add)
 
@@ -461,30 +472,63 @@ class WorkspaceMain(QWidget):
 
     # ---------- 服务器列表 ----------
     def refresh_server_list(self):
-        """重新加载服务器列表，保留之前选中的项"""
+        """重新加载服务器列表，保留之前选中的项，并保证至少选中一条"""
         prev_id = self._current_server_id()
+        cfgs = self.config_manager.get_all()
         self.server_list.blockSignals(True)
+        self.server_combo.blockSignals(True)
         self.server_list.clear()
+        self.server_combo.clear()
         restore_row = -1
-        for i, cfg in enumerate(self.config_manager.get_all()):
+        for i, cfg in enumerate(cfgs):
             item = QListWidgetItem(cfg.name)
             item.setData(Qt.ItemDataRole.UserRole, cfg._id)
+            item.setSizeHint(QSize(0, 34))
             self.server_list.addItem(item)
+            self.server_combo.addItem(cfg.name)
             if cfg._id == prev_id:
                 restore_row = i
         self.server_list.blockSignals(False)
-        if restore_row >= 0:
-            self.server_list.setCurrentRow(restore_row)
-        elif self.server_list.count() > 0:
-            self.server_list.setCurrentRow(0)
+        self.server_combo.blockSignals(False)
+        row = restore_row if restore_row >= 0 else (0 if self.server_list.count() > 0 else -1)
+        if row >= 0:
+            # 设完选中项后直接同步右侧表单，不依赖信号是否被 blockSignals 拦下
+            self.server_list.setCurrentRow(row)
+            self.server_combo.blockSignals(True)
+            self.server_combo.setCurrentIndex(row)
+            self.server_combo.blockSignals(False)
+            self._on_server_selected(row)
         else:
             self._clear_config_form()
 
+    def _on_combo_changed(self, index: int):
+        """下拉框切换时同步列表选中项"""
+        if 0 <= index < self.server_list.count() and self.server_list.currentRow() != index:
+            self.server_list.setCurrentRow(index)
+
     def _current_server_id(self) -> str:
+        """当前选中服务器的 id；列表非空但未选中时回退到第一条"""
         item = self.server_list.currentItem()
+        if item is None and self.server_list.count() > 0:
+            item = self.server_list.item(0)
         if item is None:
             return ""
         return item.data(Qt.ItemDataRole.UserRole) or ""
+
+    def _require_current_id(self) -> str:
+        """取当前服务器；未选中时给出可执行提示，列表非空则自动选中第一条"""
+        server_id = self._current_server_id()
+        if server_id:
+            return server_id
+        if self.server_list.count() == 0:
+            QMessageBox.information(
+                self, "提示",
+                "还没有任何服务器配置，请先点击左下角「添加」新建一条。"
+            )
+            return ""
+        self.server_list.setCurrentRow(0)
+        self._on_server_selected(0)
+        return self._current_server_id()
 
     def _on_server_selected(self, row: int):
         item = self.server_list.item(row)
@@ -547,9 +591,8 @@ class WorkspaceMain(QWidget):
             self.refresh_server_list()
 
     def _on_edit_clicked(self):
-        server_id = self._current_server_id()
+        server_id = self._require_current_id()
         if not server_id:
-            QMessageBox.information(self, "提示", "请先选择一个服务器")
             return
         cfg = self.config_manager.get_by_id(server_id)
         if cfg is None:
@@ -563,9 +606,8 @@ class WorkspaceMain(QWidget):
             self.refresh_server_list()
 
     def _on_save_clicked(self):
-        server_id = self._current_server_id()
+        server_id = self._require_current_id()
         if not server_id:
-            QMessageBox.information(self, "提示", "请先选择一个服务器")
             return
         cfg = self.config_manager.get_by_id(server_id)
         if cfg is None:
@@ -581,9 +623,8 @@ class WorkspaceMain(QWidget):
         self._set_status("已保存配置")
 
     def _on_delete_clicked(self):
-        server_id = self._current_server_id()
+        server_id = self._require_current_id()
         if not server_id:
-            QMessageBox.information(self, "提示", "请先选择一个服务器")
             return
         cfg = self.config_manager.get_by_id(server_id)
         if cfg is None:
@@ -601,9 +642,8 @@ class WorkspaceMain(QWidget):
     # ---------- 连接与断开 ----------
     def _on_test_clicked(self):
         """测试连接：连接后刷新工具列表"""
-        server_id = self._current_server_id()
+        server_id = self._require_current_id()
         if not server_id:
-            QMessageBox.information(self, "提示", "请先选择一个服务器")
             return
         cfg = self.config_manager.get_by_id(server_id)
         if cfg is None:
@@ -873,9 +913,8 @@ class WorkspaceMain(QWidget):
         if not checks:
             QMessageBox.information(self, "提示", "请至少选择一个检测项")
             return
-        server_id = self._current_server_id()
+        server_id = self._require_current_id()
         if not server_id:
-            QMessageBox.information(self, "提示", "请先选择一个服务器")
             return
         cfg = self.config_manager.get_by_id(server_id)
         if cfg is None:

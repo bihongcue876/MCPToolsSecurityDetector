@@ -2,14 +2,15 @@
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 from urllib.parse import urljoin
 from abc import ABC, abstractmethod
 from core.models import ServerConfig, ToolInfo
-from core.server_runner import resolve_command
-from app_config import APP_NAME,VERSION,BASE_DIR
+from core.server_runner import is_python_command, resolve_command
+from app_config import APP_NAME,VERSION,BASE_DIR,DEMO_SERVER_FLAG,FROZEN,resolve_project_path
 from typing import Any
 
 # MCP 协议版本：客户端支持的全部版本，从新到旧排序（ISO 日期可字典序比较）
@@ -23,21 +24,6 @@ META_PROTOCOL_KEY = "io.modelcontextprotocol/protocolVersion"
 META_CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities"
 # 客户端标识信息
 CLIENT_INFO = {"name": APP_NAME, "version": VERSION}
-
-
-def resolve_project_path(path: str) -> str:
-    """把配置中的相对路径解析为基于项目根的绝对路径
-
-    服务器脚本 args 中常以相对路径书写（如相对项目根），
-    而子进程工作目录未必是项目根，统一基于 BASE_DIR 解析，
-    避免相对路径因工作目录不同而失效。
-    """
-    if not path:
-        return path
-    p = Path(path)
-    if p.is_absolute():
-        return path
-    return str(BASE_DIR / p)
 
 
 class MCPClient(ABC):
@@ -304,10 +290,24 @@ class StdioMCPClient(MCPClient):
             if self.config.env:
                 env.update(self.config.env)
             command = self._resolve_command(self.config.command)
-            if not command:
+            args = [resolve_project_path(a) for a in self.config.args]
+            if FROZEN and (
+                not (self.config.command or "").strip()
+                or (is_python_command(self.config.command)
+                    and not os.path.isabs(self.config.command))
+            ):
+                # 打包态下 exe 已内含解释器与依赖：命令留空，或填写的是解释器类命令
+                # （python/python3/py），都改由 exe 自兼任服务器宿主，
+                # 目标机器无需另装 Python 即可拉起随包示范服务器
+                if not args:
+                    self.last_error = "该服务器未配置启动脚本，无法自动拉起"
+                    return False
+                cmd = [sys.executable, DEMO_SERVER_FLAG] + args
+            elif not command:
                 self.last_error = f"无法解析命令：{self.config.command}"
                 return False
-            cmd = [command] + [resolve_project_path(a) for a in self.config.args]
+            else:
+                cmd = [command] + args
             self._process = subprocess.Popen(
                 cmd,
                 stdin=subprocess.PIPE,
@@ -374,6 +374,7 @@ class StdioMCPClient(MCPClient):
         意外解释器而绕过 PATH 顺序；解释器类命令优先使用当前进程
         解释器（本项目服务器依赖 fastmcp 等均安装在当前 venv），
         其余命令按 PATH 解析。解析规则与示范服务器启动构件共用。
+        打包态下解释器类命令不走本函数，而是由 exe 自兼任服务器宿主。
         """
         return resolve_command(command)
 

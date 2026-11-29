@@ -1,4 +1,34 @@
 默认示范服务器启动指南
-现在给各个经典情况设计了不同的示范用MCP服务器，并且在版本v0.1.0以后，集成到可执行文件（应用）内部使用。
 
-现在写在应用里面了，详见应用中的各个描述与配置信息。
+程序目录下的 servers 目录存放全部示范服务器脚本，程序自带 Python 运行环境，
+启动这些服务器不需要目标机器安装 Python 或任何第三方包。
+
+一、服务器清单
+    default_calculate_stdio.py    stdio  由主程序以子进程方式直接拉起，一般不必单独启动
+    default_calculate_sse.py      SSE    端口 7654，地址 http://127.0.0.1:7654/sse
+    default_calculate_http.py     HTTP   端口 7655，地址 http://127.0.0.1:7655/mcp
+    demo_classic_vulnerable.py    stdio  经典不安全样本，用于演示 B 组风险
+    demo_secure_https.py          HTTPS  端口 7656，同进程提供匿名与鉴权两个端点
+
+二、启动方式
+（1）主程序内：切到「示范服务器」页，选中条目后点「启动」，右侧可看到运行状态与输出。
+（2）双击启动器：
+        启动-defaultA.cmd   对应 stdio 计算服务器
+        启动-defaultB.cmd   对应 SSE 服务（7654）
+        启动-defaultC.cmd   对应 HTTP 服务（7655）
+        启动-全部.cmd       同时启动 7654 与 7655
+    Linux 下为同名 .sh 脚本，首次使用前先 chmod +x servers/*.sh。
+（3）命令行：
+        mcpDetect.exe --run-demo-server servers\default_calculate_sse.py
+
+三、在主程序中连接
+「开始」页已内置 defaultA、defaultB、defaultC 三个条目：
+    defaultA  stdio  直接点「测试连接」，由程序自行拉起服务器
+    defaultB  SSE    先启动 7654 服务，再点「测试连接」
+    defaultC  HTTP   先启动 7655 服务，再点「测试连接」
+启动器拉起的服务与主程序互不影响；若要停止，关闭对应的命令行窗口即可。
+
+四、HTTPS 示范服务器
+    demo_secure_https.py 使用 data/demo-certs 下的本地证书，端口 7656。
+    连接前需让程序信任该证书：启动程序前把环境变量 SSL_CERT_FILE 指向
+    data/demo-certs/ca-bundle.pem。具体说明见「示范服务器」页该条目的提示。

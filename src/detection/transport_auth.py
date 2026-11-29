@@ -4,7 +4,7 @@ import ssl
 from urllib.parse import urlparse
 import httpx
 from core.models import ServerConfig, DetectionResult
-from core.clients import MCPClient
+from core.clients import MCPClient, CLIENT_INFO
 from core import utils
 import re
 
@@ -164,7 +164,7 @@ def _anonymous_probe(url: str, timeout: int, headers: dict) -> tuple[int, str, d
         "params": {
             "protocolVersion": "2026-07-28",
             "capabilities": {},
-            "clientInfo": {"name": "mcp-security-detector", "version": "0.1.0"},
+            "clientInfo": dict(CLIENT_INFO),
         },
     }
     try:
@@ -528,7 +528,7 @@ def _init_payload(req_id: int, version: str = "2026-07-28") -> dict:
         "params": {
             "protocolVersion": version,
             "capabilities": {},
-            "clientInfo": {"name": "mcp-security-detector", "version": "0.1.0"},
+            "clientInfo": dict(CLIENT_INFO),
         },
     }
 

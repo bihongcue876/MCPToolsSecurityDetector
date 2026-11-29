@@ -5,7 +5,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from app_config import APP_NAME, BASE_DIR, DATA_DIR, DEMO_SERVER_FLAG, ICON_PATH
+from app_config import APP_NAME, BASE_DIR, DATA_DIR, DEMO_SERVER_FLAG, ICON_PATH, RUNTIME_ROOT
 
 
 def _log_crash(text: str) -> Path | None:
@@ -50,12 +50,26 @@ def _bind_console() -> None:
             setattr(sys, name, stream)
 
 
+def _register_bundled_fonts() -> None:
+    """注册随包字体：精简的 Linux 发行版常无中文字体，缺失时界面中文会显示为方块"""
+    from PySide6.QtGui import QFontDatabase
+    font_dir = BASE_DIR / "src" / "resources" / "fonts"
+    if not font_dir.is_dir():
+        return
+    for f in sorted(font_dir.iterdir()):
+        if f.suffix.lower() in (".ttc", ".ttf", ".otf"):
+            QFontDatabase.addApplicationFont(str(f))
+
+
 def run_demo_server(script: str) -> int:
     """打包态下由 exe 自兼任服务器宿主：用自带解释器运行随包示范服务器脚本"""
     _bind_console()
     target = Path(script)
     if not target.is_absolute():
-        target = BASE_DIR / target
+        # servers/ 与可执行文件同级，相对路径先按运行根解析，再回落资源根
+        target = RUNTIME_ROOT / target
+        if not target.exists():
+            target = BASE_DIR / script
     if not target.exists():
         print(f"未找到示范服务器脚本：{target}")
         _log_crash(f"未找到示范服务器脚本：{target}\nBASE_DIR={BASE_DIR}")
@@ -94,6 +108,7 @@ def main() -> int:
     from PySide6.QtWidgets import QApplication
     from gui.main_window import MainWindow
     app = QApplication(sys.argv)
+    _register_bundled_fonts()
     app.setWindowIcon(QIcon(str(ICON_PATH)))
     if sys.platform == "win32":
         import ctypes
