@@ -15,6 +15,7 @@
     - Windows 双击 `mcpDetect.exe`；Linux 在终端执行 `./mcpDetect`（首次使用先 `chmod +x mcpDetect servers/*.sh`）
     - 基于界面使用
     - 发布包内含完整Python运行时与项目依赖，无需另行安装Python
+    - Linux 版依赖系统提供 Qt 平台插件的 X11 库，桌面发行版一般已预装；精简安装可按需补装 `libxcb-icccm4`、`libxcb-keysyms1`、`libxcb-cursor0`、`libxkbcommon0`、`libxkbcommon-x11-0`
     - 示范服务器脚本外置在 `servers` 目录，由程序用自带运行时启动，因此目标机器同样不需要安装Python与fastmcp
     - 若要接入自建的Python服务器脚本，目标机器仍需具备对应的Python环境与依赖
 2. 使用源码配置：

@@ -26,6 +26,7 @@ Linux 对应为同名 .sh 脚本，首次使用前执行 chmod +x servers/*.sh�
 （五）启动应用
 Windows：双击程序目录内的 mcpDetect.exe。
 Linux：在程序目录内执行 ./mcpDetect。
+Linux 版依赖系统的 X11 库运行图形界面，桌面发行版一般已预装；若提示平台插件无法加载，请补装 libxcb-icccm4、libxcb-keysyms1、libxcb-cursor0、libxkbcommon0 与 libxkbcommon-x11-0。
 如果使用源代码，请在 src 目录下执行 pip install -r requirements.txt 配置环境，随后在 src 目录下运行 main.py。
 （六）其他信息
 GitHub仓库地址：https://www.github.com/bihongcue876/MCPToolsSecurityDetector

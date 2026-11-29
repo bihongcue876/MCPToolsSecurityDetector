@@ -50,6 +50,11 @@ def _bind_console() -> None:
             setattr(sys, name, stream)
 
 
+# 窗口标题：Windows 的系统字体必定含中文，直接用中文标题；
+# Linux 的标题栏由桌面环境渲染，精简系统常缺中文字体而显示为方块，故固定用英文
+WINDOW_TITLE = "MCP安全检测" if sys.platform == "win32" else "MCP Security Detector"
+
+
 def _register_bundled_fonts() -> None:
     """注册随包字体：精简的 Linux 发行版常无中文字体，缺失时界面中文会显示为方块"""
     from PySide6.QtGui import QFontDatabase
@@ -114,7 +119,7 @@ def main() -> int:
         import ctypes
         app_id = f"{APP_NAME}.mcp-security-detector"
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
-    window = MainWindow()
+    window = MainWindow(WINDOW_TITLE)
     window.setWindowIcon(app.windowIcon())
     window.show()
     return app.exec()
